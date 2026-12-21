@@ -1,0 +1,8 @@
+Copy this file to profile.txt and describe yourself. The coach reads it on every message.
+All numbers below are made-up examples.
+
+- Lives in: <city> (estimate portions for local food)
+- Height / weight: <e.g. 175 cm, 72 kg>
+- Goal: <e.g. 70 kg by the goal date, keep strength the same>
+- Supplements: <e.g. none>
+- Usual meals: <e.g. "rice bowl" = 1 cup rice, 150 g tofu, vegetables, ~450 kcal / 22 g protein>

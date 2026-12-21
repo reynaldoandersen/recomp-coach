@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Log workout</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root {
+    --bg: var(--tg-theme-bg-color, #ffffff);
+    --bg2: var(--tg-theme-secondary-bg-color, #f2f2f7);
+    --text: var(--tg-theme-text-color, #191919);
+    --hint: var(--tg-theme-hint-color, #8a8a8e);
+    --accent: var(--tg-theme-button-color, #2481cc);
+    --accent-text: var(--tg-theme-button-text-color, #ffffff);
+    --line: color-mix(in srgb, var(--hint) 25%, transparent);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; background: var(--bg2); color: var(--text);
+         font: 15px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  header { padding: 14px 16px 6px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  h1 { font-size: 20px; margin: 0; }
+  .unit { display: inline-flex; background: var(--bg); border-radius: 9px; padding: 2px; }
+  .unit button { border: 0; background: none; color: var(--hint); font: inherit; font-weight: 600;
+                 padding: 5px 12px; border-radius: 7px; }
+  .unit button.on { background: var(--accent); color: var(--accent-text); }
+  .card { background: var(--bg); margin: 10px 12px; border-radius: 12px; padding: 10px 12px 8px; }
+  .card.skipped { opacity: .45; }
+  .head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .name { font-weight: 600; }
+  .skip { border: 0; background: none; color: var(--hint); font: inherit; font-size: 13px; padding: 2px 0 2px 8px; }
+  .last { color: var(--hint); font-size: 13px; margin: 2px 0 8px; }
+  table { width: 100%; border-collapse: collapse; }
+  th { color: var(--hint); font-size: 12px; font-weight: 500; text-align: left; padding: 0 4px 4px; }
+  td { padding: 3px 4px; border-top: 1px solid var(--line); }
+  td.n { width: 34px; color: var(--hint); font-size: 13px; }
+  input { width: 100%; border: 0; background: var(--bg2); color: var(--text); font: inherit; font-size: 17px;
+          padding: 8px 10px; border-radius: 8px; outline: none; }
+  input:focus { box-shadow: 0 0 0 2px var(--accent); }
+  input::placeholder { color: var(--hint); opacity: .7; }
+  .rowbtns { display: flex; gap: 14px; padding: 6px 4px 2px; }
+  .rowbtns button { border: 0; background: none; color: var(--accent); font: inherit; font-size: 14px; padding: 4px 0; }
+  .nameinput { font-size: 16px; font-weight: 600; padding: 7px 10px; }
+  .keep { display: flex; align-items: center; gap: 8px; color: var(--hint); font-size: 13px; margin: 6px 0 8px; }
+  .keep input { width: auto; accent-color: var(--accent); }
+  .addex { display: block; width: calc(100% - 24px); margin: 4px 12px 0; border: 1.5px dashed var(--line);
+           background: none; color: var(--accent); font: inherit; font-weight: 600; padding: 12px; border-radius: 12px; }
+  .note { color: var(--hint); font-size: 12px; padding: 4px 18px 90px; }
+  #save { display: none; position: fixed; left: 12px; right: 12px; bottom: 12px; border: 0; border-radius: 12px;
+          padding: 14px; font: inherit; font-weight: 600; background: var(--accent); color: var(--accent-text); }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Workout</h1>
+  <div class="unit" role="group" aria-label="Weight unit">
+    <button id="kg" class="on">kg</button><button id="lb">lb</button>
+  </div>
+</header>
+<main id="list"></main>
+<button class="addex" id="addex">+ Add exercise</button>
+<p class="note">Weight is pre-filled from last time; empty reps = set not done. Assisted lifts: enter the
+assistance weight (lower = stronger).</p>
+<button id="save">Save workout</button>
+
+<script>
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) { tg.ready(); tg.expand(); }
+
+function decode(s) {
+  s = s.replace(/-/g, "+").replace(/_/g, "/");
+  while (s.length % 4) s += "=";
+  const bytes = Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+
+const params = new URLSearchParams(location.search);
+let data;
+try { data = decode(params.get("d") || ""); }
+catch (e) { data = { s: "Workout", ex: [{ n: "Exercise", a: 0, l: [], ld: "" }] }; }
+
+let unit = "kg";
+const state = data.ex.map(e => {
+  const n = Math.max(3, e.l.length || 0);
+  const topKg = e.l.length ? (e.a ? Math.min(...e.l.map(s => s[0])) : Math.max(...e.l.map(s => s[0]))) : "";
+  return { name: e.n, assisted: !!e.a, last: e.l, lastDate: e.ld, skipped: false,
+           sets: Array.from({ length: n }, (_, i) => ({ kg: topKg === "" ? "" : String(topKg), reps: "",
+                                                     hint: e.l[i] ? String(e.l[i][1]) : "" })) };
+});
+
+document.getElementById("title").textContent = `${data.s} workout`;
+
+function fmtLast(l) {
+  if (!l.length) return "no history";
+  const groups = [];
+  for (const [kg, r] of l) {
+    const g = groups[groups.length - 1];
+    if (g && g.kg === kg) g.reps.push(r); else groups.push({ kg, reps: [r] });
+  }
+  return groups.map(g => `${g.kg}×${g.reps.join(",")}`).join("  ");
+}
+
+function render() {
+  const list = document.getElementById("list");
+  list.innerHTML = "";
+  state.forEach((ex, i) => {
+    const card = document.createElement("section");
+    card.className = "card" + (ex.skipped ? " skipped" : "");
+    card.innerHTML = `
+      <div class="head"><span class="name"></span><button class="skip"></button></div>
+      <div class="last"></div>
+      <table><thead><tr><th>Set</th><th>${ex.assisted ? "Assist " : ""}${unit}</th><th>Reps</th></tr></thead>
+      <tbody></tbody></table>
+      <div class="rowbtns"><button class="add">+ Add set</button><button class="del">− Remove set</button></div>`;
+    const skip = card.querySelector(".skip");
+    if (ex.custom) {
+      const nameEl = card.querySelector(".name");
+      nameEl.innerHTML = '<input class="nameinput" placeholder="Exercise name, e.g. Incline DB press">';
+      const ni = nameEl.querySelector("input");
+      ni.value = ex.name;
+      ni.oninput = () => { ex.name = ni.value; update(); };
+      if (!ex.name) setTimeout(() => ni.focus(), 50);
+      const last = card.querySelector(".last");
+      last.className = "keep";
+      last.innerHTML = `<input type="checkbox"> <span>Keep in ${data.s} for next time</span>`;
+      const cb = last.querySelector("input");
+      cb.checked = ex.keep;
+      cb.onchange = () => { ex.keep = cb.checked; };
+      skip.textContent = "Remove";
+      skip.onclick = () => { state.splice(i, 1); render(); };
+    } else {
+      card.querySelector(".name").textContent = ex.name + (ex.assisted ? " (assist)" : "");
+      card.querySelector(".last").textContent =
+        `Last: ${fmtLast(ex.last)}${ex.lastDate ? " · " + ex.lastDate : ""}`;
+      skip.textContent = ex.skipped ? "Undo skip" : "Skip";
+      skip.onclick = () => { ex.skipped = !ex.skipped; render(); };
+    }
+    const body = card.querySelector("tbody");
+    ex.sets.forEach((s, j) => {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<td class="n">${j + 1}</td>
+        <td><input inputmode="decimal" aria-label="weight"></td>
+        <td><input inputmode="numeric" aria-label="reps"></td>`;
+      const [w, r] = tr.querySelectorAll("input");
+      w.value = s.kg; r.value = s.reps; r.placeholder = s.hint;
+      w.disabled = r.disabled = ex.skipped;
+      w.oninput = () => { s.kg = w.value; update(); };
+      r.oninput = () => { s.reps = r.value; update(); };
+      body.appendChild(tr);
+    });
+    card.querySelector(".add").onclick = () => {
+      const prev = ex.sets[ex.sets.length - 1];
+      ex.sets.push({ kg: prev ? prev.kg : "", reps: "", hint: "" }); render();
+    };
+    card.querySelector(".del").onclick = () => { if (ex.sets.length > 1) { ex.sets.pop(); render(); } };
+    list.appendChild(card);
+  });
+  update();
+}
+
+function collect() {
+  const out = [];
+  for (const ex of state) {
+    if (ex.skipped) continue;
+    const sets = ex.sets
+      .map(s => [parseFloat(String(s.kg).replace(",", ".")), parseInt(s.reps, 10)])
+      .filter(([kg, r]) => !isNaN(kg) && r > 0);
+    const name = ex.name.trim();
+    if (!name) continue;
+    if (sets.length || ex.keep) out.push(ex.keep ? { n: name, sets, k: 1 } : { n: name, sets });
+  }
+  return out;
+}
+
+function update() {
+  const ready = collect().some(e => e.sets.length || e.k);
+  if (tg && tg.MainButton) {
+    tg.MainButton.setText("Save workout");
+    ready ? tg.MainButton.show() : tg.MainButton.hide();
+  } else {
+    document.getElementById("save").style.display = ready ? "block" : "none";
+  }
+}
+
+function save() {
+  const payload = JSON.stringify({ s: data.s, u: unit, ex: collect() });
+  if (tg && tg.sendData) tg.sendData(payload); else console.log("sendData", payload);
+}
+
+document.getElementById("kg").onclick = () => setUnit("kg");
+document.getElementById("lb").onclick = () => setUnit("lb");
+function setUnit(u) {
+  if (u === unit) return;
+  const f = u === "lb" ? 2.2 : 1 / 2.2;
+  state.forEach(ex => ex.sets.forEach(s => {
+    const v = parseFloat(s.kg); if (!isNaN(v)) s.kg = String(Math.round(v * f * 10) / 10);
+  }));
+  unit = u;
+  document.getElementById("kg").classList.toggle("on", u === "kg");
+  document.getElementById("lb").classList.toggle("on", u === "lb");
+  render();
+}
+
+document.getElementById("addex").onclick = () => {
+  state.push({ name: "", custom: true, keep: false, assisted: false, last: [], lastDate: "", skipped: false,
+               sets: Array.from({ length: 3 }, () => ({ kg: "", reps: "", hint: "" })) });
+  render();
+  window.scrollTo(0, document.body.scrollHeight);
+};
+if (tg && tg.MainButton) tg.MainButton.onClick(save);
+document.getElementById("save").onclick = save;
+render();
+</script>
+</body>
+</html>

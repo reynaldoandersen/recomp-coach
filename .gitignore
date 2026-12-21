@@ -1,0 +1,24 @@
+# secrets
+.env
+
+# personal data (food/workout logs)
+*.db
+seed.json
+recomp-export-*.json
+
+# python
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+
+# personal profile for the coach
+profile.txt
+
+# tests
+.pytest_cache/
