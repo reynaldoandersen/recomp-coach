@@ -6,7 +6,7 @@ import io
 import json
 import logging
 import os
-from datetime import datetime, time, timedelta
+from datetime import datetime, timedelta
 
 from telegram import (BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton,
                       ReplyKeyboardMarkup, ReplyKeyboardRemove, Update, WebAppInfo)
@@ -316,6 +316,14 @@ async def handle(update: Update, context: ContextTypes.DEFAULT_TYPE, text_overri
     await send(update, reply, created)
 
 
+async def meal_reminder(context: ContextTypes.DEFAULT_TYPE):
+    s = db.day_summary(today())
+    await context.bot.send_message(
+        ALLOWED_USER_ID,
+        f"🍽 Time to log your meal. Today so far: {len(s['meals'])} meal(s), "
+        f"{s['kcal']:,} / {KCAL:,} kcal, {s['protein']} / {PROTEIN} g protein. Send a photo or a quick list.")
+
+
 async def reminder(context: ContextTypes.DEFAULT_TYPE):
     s = db.day_summary(today())
     if len(s["meals"]) >= 2:
@@ -361,9 +369,11 @@ def main():
     app.add_handler(MessageHandler(filters.StatusUpdate.WEB_APP_DATA, on_webapp_data))
     app.add_handler(MessageHandler(
         (filters.TEXT & ~filters.COMMAND) | filters.PHOTO | filters.Document.IMAGE, handle))
-    if config.REMINDER and ALLOWED_USER_ID:
-        hh, mm = map(int, config.REMINDER.split(":"))
-        app.job_queue.run_daily(reminder, time(hh, mm, tzinfo=TZ))
+    if ALLOWED_USER_ID:
+        for t in config.REMINDER_TIMES:
+            app.job_queue.run_daily(reminder, t)
+        for t in config.MEAL_REMINDER_TIMES:
+            app.job_queue.run_daily(meal_reminder, t)
     model = config.CLAUDE_MODEL if config.PROVIDER == "claude" else config.GEMINI_MODEL
     log.info("Recomp Coach running (%s: %s)", config.PROVIDER, model)
     app.run_polling(allowed_updates=Update.ALL_TYPES)

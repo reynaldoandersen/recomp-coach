@@ -1,6 +1,6 @@
 """Settings, read from .env."""
 import os
-from datetime import datetime
+from datetime import datetime, time
 from zoneinfo import ZoneInfo
 
 from dotenv import load_dotenv
@@ -23,7 +23,27 @@ WEBAPP_URL = os.getenv("WEBAPP_URL", "").strip()
 TZ = ZoneInfo(os.getenv("TZ_NAME", "Asia/Hong_Kong"))
 KCAL = int(os.getenv("KCAL_TARGET", "2000"))
 PROTEIN = int(os.getenv("PROTEIN_TARGET", "100"))
-REMINDER = os.getenv("REMINDER_TIME", "21:30")    # empty = off
+
+
+def parse_times(text):
+    """'12:00, 19.00' -> [time(12, 0), time(19, 0)] in the bot's time zone. Empty text -> []."""
+    times = []
+    for part in text.split(","):
+        part = part.strip().replace(".", ":")
+        if not part:
+            continue
+        try:
+            hh, mm = (int(x) for x in part.split(":"))
+            times.append(time(hh, mm, tzinfo=TZ))
+        except ValueError:
+            raise SystemExit(f"Can't read the time '{part}' in .env. Use HH:MM, e.g. 12:00") from None
+    return times
+
+
+# Evening check: a message if fewer than 2 meals are logged. Empty = off
+REMINDER_TIMES = parse_times(os.getenv("REMINDER_TIME", "21:30"))
+# Meal reminders at fixed times, e.g. "12:00,19:00". Empty = off
+MEAL_REMINDER_TIMES = parse_times(os.getenv("MEAL_REMINDERS", ""))
 GOAL_DATE = os.getenv("GOAL_DATE", "").strip() or "not set"
 
 

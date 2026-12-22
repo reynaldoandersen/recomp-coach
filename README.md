@@ -107,7 +107,8 @@ sudo systemctl restart recomp-bot
 - **Plain text:** "weight 72.5 waist 84", "yesterday dinner: duck and rice" or "that rice was 2 cups, not 1".
 - **Workouts:** the table is pre-filled with your last weights. You can switch between kg and lb, skip an
   exercise or add a new one. After saving, the bot compares each exercise with last time.
-- **Reminder:** a message at 21:30 if you logged fewer than two meals.
+- **Reminders:** a message at 21:30 if you logged fewer than two meals. You can also get a reminder to log
+  your meal at fixed times, for example `MEAL_REMINDERS=12:00,19:00` in `.env`.
 
 | Command | What it does |
 |---|---|
@@ -164,7 +165,8 @@ Built with Python, python-telegram-bot, Gemini and Claude APIs, SQLite, Matplotl
 | `GEMINI_API_KEY`, `ANTHROPIC_API_KEY` | none | Key for the AI you chose |
 | `KCAL_TARGET`, `PROTEIN_TARGET` | `2000`, `100` | Daily targets, change them to yours |
 | `GOAL_DATE` | empty | Date you want to reach your goal |
-| `REMINDER_TIME`, `TZ_NAME` | `21:30`, `Asia/Hong_Kong` | Reminder time and time zone |
+| `REMINDER_TIME`, `TZ_NAME` | `21:30`, `Asia/Hong_Kong` | Evening check time and time zone |
+| `MEAL_REMINDERS` | empty | Times for meal reminders, e.g. `12:00,19:00` |
 | `WEBAPP_URL` | empty | Address of the workout table |
 | `GEMINI_MODEL`, `GEMINI_FALLBACKS`, `CLAUDE_MODEL` | see `.env.example` | AI models |
 
@@ -175,7 +177,8 @@ pip install pytest
 python -m pytest
 ```
 
-The tests check how the bot reads a workout line: kg, lb, mixed weights, skipped lines and invalid lines.
+The tests check how the bot reads a workout line (kg, lb, mixed weights, skipped and invalid lines) and
+reminder times.
 
 ## Privacy
 
