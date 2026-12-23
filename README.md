@@ -177,8 +177,8 @@ pip install pytest
 python -m pytest
 ```
 
-The tests check how the bot reads a workout line (kg, lb, mixed weights, skipped and invalid lines) and
-reminder times.
+The tests check how the bot reads a workout line (kg, lb, mixed weights, skipped and invalid lines), the
+reminders, and that the chat memory starts fresh each day.
 
 ## Privacy
 

@@ -10,6 +10,15 @@ import db
 
 log = logging.getLogger("recomp")
 history = defaultdict(lambda: deque(maxlen=12))  # short text-only chat memory per chat
+history_day = {}  # chat id -> the day its memory belongs to
+
+
+def start_new_day(chat_id):
+    """Forget yesterday's messages, so the AI never mixes yesterday's totals into today."""
+    if history_day.get(chat_id) != today():
+        history[chat_id].clear()
+        history_day[chat_id] = today()
+
 
 STATIC_PROMPT = f"""You are Recomp Coach, a nutrition and training logger inside Telegram for one user
 doing a body recomposition (build muscle, lose fat).
@@ -37,6 +46,7 @@ BODY STATS: weight (kg), waist (cm), steps, run/cardio minutes, sleep hours, cre
 WORKOUTS: log_workout with all exercises and sets. Before replying, call get_last_sets for 1-2 key lifts and
 say briefly whether the user beat last time.
 
+"Today" always means the date in "Now". For totals, only use "Today so far" and the tool results.
 ALWAYS actually call the tools to log; never say something is logged unless the tool call succeeded.
 
 REPLIES (Telegram, plain text — no markdown tables, no **bold**, no # headers; short lines and a few emojis are fine):
@@ -271,6 +281,7 @@ async def _ask_claude(chat_id, text, image):
 
 async def ask(chat_id, text, image=None):
     """Send one user turn (text + optional (bytes, mime) image). Returns (reply, created_meal_ids)."""
+    start_new_day(chat_id)
     fn = _ask_claude if config.PROVIDER == "claude" else _ask_gemini
     reply, created = await fn(chat_id, text, image)
     reply = reply or "✅ Done."

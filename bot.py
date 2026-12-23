@@ -2,6 +2,7 @@
 
 Run:  python bot.py
 """
+import asyncio
 import io
 import json
 import logging
@@ -11,6 +12,7 @@ from datetime import datetime, timedelta
 from telegram import (BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton,
                       ReplyKeyboardMarkup, ReplyKeyboardRemove, Update, WebAppInfo)
 from telegram.constants import ChatAction
+from telegram.error import NetworkError
 from telegram.ext import (Application, CallbackQueryHandler, CommandHandler,
                           ContextTypes, MessageHandler, filters)
 
@@ -24,6 +26,10 @@ import workout
 logging.basicConfig(format="%(asctime)s %(levelname)s %(message)s", level=logging.INFO)
 logging.getLogger("httpx").setLevel(logging.WARNING)
 log = logging.getLogger("recomp")
+
+RETRY_SECONDS = 30
+# By default a reminder is dropped if the server is more than 1 second late. Allow up to 1 hour.
+SEND_LATE = {"misfire_grace_time": 3600, "coalesce": True}
 
 
 def allowed(update: Update) -> bool:
@@ -316,10 +322,22 @@ async def handle(update: Update, context: ContextTypes.DEFAULT_TYPE, text_overri
     await send(update, reply, created)
 
 
+async def notify(context: ContextTypes.DEFAULT_TYPE, text):
+    """Send a reminder. Try up to 3 times, so a short network problem doesn't lose it."""
+    for attempt in range(3):
+        try:
+            await context.bot.send_message(ALLOWED_USER_ID, text)
+            return
+        except NetworkError as e:
+            log.warning("Reminder not sent (try %s of 3): %s", attempt + 1, e)
+            if attempt < 2:
+                await asyncio.sleep(RETRY_SECONDS)
+
+
 async def meal_reminder(context: ContextTypes.DEFAULT_TYPE):
     s = db.day_summary(today())
-    await context.bot.send_message(
-        ALLOWED_USER_ID,
+    await notify(
+        context,
         f"🍽 Time to log your meal. Today so far: {len(s['meals'])} meal(s), "
         f"{s['kcal']:,} / {KCAL:,} kcal, {s['protein']} / {PROTEIN} g protein. Send a photo or a quick list.")
 
@@ -328,8 +346,8 @@ async def reminder(context: ContextTypes.DEFAULT_TYPE):
     s = db.day_summary(today())
     if len(s["meals"]) >= 2:
         return
-    await context.bot.send_message(
-        ALLOWED_USER_ID,
+    await notify(
+        context,
         f"🍽 Log check: only {len(s['meals'])} meal(s) logged today "
         f"({s['kcal']} kcal, {s['protein']} g protein). Send photos or a quick list!")
 
@@ -345,6 +363,13 @@ MENU = [
     BotCommand("export", "Download a backup"),
     BotCommand("help", "How to use the bot"),
 ]
+
+
+def schedule_reminders(job_queue):
+    for t in config.REMINDER_TIMES:
+        job_queue.run_daily(reminder, t, job_kwargs=SEND_LATE)
+    for t in config.MEAL_REMINDER_TIMES:
+        job_queue.run_daily(meal_reminder, t, job_kwargs=SEND_LATE)
 
 
 async def set_menu(app: Application):
@@ -370,12 +395,10 @@ def main():
     app.add_handler(MessageHandler(
         (filters.TEXT & ~filters.COMMAND) | filters.PHOTO | filters.Document.IMAGE, handle))
     if ALLOWED_USER_ID:
-        for t in config.REMINDER_TIMES:
-            app.job_queue.run_daily(reminder, t)
-        for t in config.MEAL_REMINDER_TIMES:
-            app.job_queue.run_daily(meal_reminder, t)
+        schedule_reminders(app.job_queue)
     model = config.CLAUDE_MODEL if config.PROVIDER == "claude" else config.GEMINI_MODEL
     log.info("Recomp Coach running (%s: %s)", config.PROVIDER, model)
+    log.info("Today is %s, time zone %s", today(), TZ.key)
     app.run_polling(allowed_updates=Update.ALL_TYPES)
 
 
