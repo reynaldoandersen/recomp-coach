@@ -129,21 +129,25 @@ async def cmd_week(update: Update, context: ContextTypes.DEFAULT_TYPE):
 OTHER_BTN, CANCEL_BTN = "✍️ Other / cardio", "✖️ Cancel"
 
 
+def table_keyboard():
+    """One button per session. Each opens the table (Mini App) with that session's latest list and numbers."""
+    icons = {"Push": "💪", "Pull": "🔙", "Legs": "🦵"}
+    names = list(workout.sessions())
+    rows = [names[i:i + 3] for i in range(0, len(names), 3)]
+    return ReplyKeyboardMarkup(
+        [[KeyboardButton(f"{icons.get(s, '🏋️')} {s}",
+                         web_app=WebAppInfo(workout.webapp_url(config.WEBAPP_URL, s))) for s in row]
+         for row in rows] +
+        [[KeyboardButton(OTHER_BTN), KeyboardButton(CANCEL_BTN)]],
+        resize_keyboard=True, one_time_keyboard=True)
+
+
 async def cmd_workout(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not allowed(update):
         return
     if config.WEBAPP_URL:  # table form inside Telegram (Mini App)
-        icons = {"Push": "💪", "Pull": "🔙", "Legs": "🦵"}
-        names = list(workout.sessions())
-        rows = [names[i:i + 3] for i in range(0, len(names), 3)]
-        kb = ReplyKeyboardMarkup(
-            [[KeyboardButton(f"{icons.get(s, '🏋️')} {s}",
-                             web_app=WebAppInfo(workout.webapp_url(config.WEBAPP_URL, s))) for s in row]
-             for row in rows] +
-            [[KeyboardButton(OTHER_BTN), KeyboardButton(CANCEL_BTN)]],
-            resize_keyboard=True, one_time_keyboard=True)
         await update.message.reply_text("Pick a session below — a table opens with your last numbers.",
-                                        reply_markup=kb)
+                                        reply_markup=table_keyboard())
         return
     names = list(workout.sessions())
     kb = InlineKeyboardMarkup(
@@ -206,7 +210,8 @@ async def cmd_exercises(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "🏋️ Your sessions:" + sessions_text() +
         "\n\nChange them:\n/addex Push Incline dumbbell press\n/removeex Push 4   (number or name)\n"
-        "/addex Arms Hammer curl   (a new session name creates that session)")
+        "/addex Arms Hammer curl   (a new session name creates that session)" +
+        ("\n\nTo rename a split or change the order: /workout, open it and tap Edit." if config.WEBAPP_URL else ""))
 
 
 async def cmd_addex(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -215,7 +220,7 @@ async def cmd_addex(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if len(context.args) < 2:
         await update.message.reply_text("Usage: /addex <session> <exercise name>\ne.g. /addex Push Incline dumbbell press")
         return
-    key = workout.add_exercise(context.args[0], " ".join(context.args[1:]))
+    key = workout.add_exercise(*workout.split_args(context.args))
     await update.message.reply_text(f"✅ Added. {key} is now:\n" +
                                     "\n".join(f"  {i}. {e}" for i, e in enumerate(workout.sessions()[key], 1)))
 
@@ -226,7 +231,7 @@ async def cmd_removeex(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if len(context.args) < 2:
         await update.message.reply_text("Usage: /removeex <session> <number or name>\ne.g. /removeex Push 4")
         return
-    removed = workout.remove_exercise(context.args[0], " ".join(context.args[1:]))
+    removed = workout.remove_exercise(*workout.split_args(context.args))
     if not removed:
         await update.message.reply_text("Couldn't find that. Send /exercises to see the numbers.")
         return
@@ -238,19 +243,33 @@ async def on_webapp_data(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not allowed(update):
         return
     try:
-        session, exercises, keep = workout.from_webapp(update.effective_message.web_app_data.data)
+        session, exercises, keep, edit = workout.from_webapp(update.effective_message.web_app_data.data)
     except Exception as e:
         log.exception("bad web app data")
         await update.effective_message.reply_text(f"⚠️ Couldn't read the workout: {e}",
                                                   reply_markup=ReplyKeyboardRemove())
         return
-    for name in keep:
-        workout.add_exercise(session, name)
-    kept = f"\n📌 Added to {session} for next time: {', '.join(keep)}" if keep else ""
+    changes = []
+    if keep and workout.find_session(session):
+        for name in keep:
+            workout.add_exercise(session, name)
+        changes.append(f"📌 Added to {session} for next time: {', '.join(keep)}")
+    elif keep and not edit:  # an old table, opened before the split was renamed or deleted
+        changes.append(f"⚠️ {session} doesn't exist any more, so {', '.join(keep)} was not added to it.")
+    if edit:
+        new_name, done = workout.edit_session(session, **edit)
+        session = new_name or session
+        changes += done
     if not exercises:
-        await update.effective_message.reply_text("Nothing filled in — nothing logged." + kept,
+        if changes:  # only the split was edited: show the new list and buttons that open the updated table
+            exs = workout.sessions().get(session, [])
+            listing = f"\n\n{session} is now:\n" + "\n".join(f"  {i}. {e}" for i, e in enumerate(exs, 1)) if exs else ""
+            await update.effective_message.reply_text("\n".join(changes) + listing, reply_markup=table_keyboard())
+            return
+        await update.effective_message.reply_text("Nothing filled in — nothing logged.",
                                                   reply_markup=ReplyKeyboardRemove())
         return
+    kept = "".join(f"\n{c}" for c in changes)
     before = {e["name"]: db.last_sets(e["name"]) for e in exercises}
     wid = db.add_workout(today(), session, exercises)
     await update.effective_message.reply_text(f"✅ {session} logged ({today()}){kept}", reply_markup=ReplyKeyboardRemove())
@@ -353,7 +372,7 @@ async def reminder(context: ContextTypes.DEFAULT_TYPE):
 
 
 MENU = [
-    BotCommand("workout", "Log a gym session (Push / Pull / Legs)"),
+    BotCommand("workout", "Log a gym session or edit a split"),
     BotCommand("exercises", "See / change your exercise lists"),
     BotCommand("today", "Today's meals and what's left"),
     BotCommand("report", "Progress dashboard (charts)"),

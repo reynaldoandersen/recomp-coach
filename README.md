@@ -74,6 +74,8 @@ Telegram can only open the table from a public https address. GitHub Pages is fr
 2. Go to *Settings > Pages*, choose *Deploy from a branch*, then `main` and `/ (root)`.
 3. Set `WEBAPP_URL=https://<your-username>.github.io/<repo-name>/` in `.env` and restart the bot.
 
+If `webapp/index.html` changes later, upload it to that repo again.
+
 Without it, `/workout` still works with text. You type one line per exercise:
 
 | You type | Meaning |
@@ -107,6 +109,8 @@ sudo systemctl restart recomp-bot
 - **Plain text:** "weight 72.5 waist 84", "yesterday dinner: duck and rice" or "that rice was 2 cups, not 1".
 - **Workouts:** the table is pre-filled with your last weights. You can switch between kg and lb, skip an
   exercise or add a new one. After saving, the bot compares each exercise with last time.
+- **Your own splits:** tap *Edit* in the table to rename a split, change the order of the exercises or remove
+  the ones you don't do anymore. The history you already logged is kept.
 - **Reminders:** a message at 21:30 if you logged fewer than two meals. You can also get a reminder to log
   your meal at fixed times, for example `MEAL_REMINDERS=12:00,19:00` in `.env`.
 
@@ -178,7 +182,7 @@ python -m pytest
 ```
 
 The tests check how the bot reads a workout line (kg, lb, mixed weights, skipped and invalid lines), the
-reminders, and that the chat memory starts fresh each day.
+reminders, editing a split, and that the chat memory starts fresh each day.
 
 ## Privacy
 

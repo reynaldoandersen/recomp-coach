@@ -19,10 +19,11 @@ DEFAULT_SESSIONS = {
     "Pull": ["Assisted pull-up", "Machine row", "Wide-grip lat pulldown", "Rear delt fly", "Concentration curl"],
     "Legs": ["Leg press", "Dumbbell RDL", "Leg extension", "Abs"],
 }
+MAX_SESSION_NAME = 20  # longer names don't fit on the Telegram buttons
 
 
 def sessions():
-    """Current session -> exercise list (editable with /addex and /removeex; stored in the database)."""
+    """Current session -> exercise list (editable in the table or with /addex and /removeex; stored in the database)."""
     return db.get_setting("sessions") or {k: list(v) for k, v in DEFAULT_SESSIONS.items()}
 
 
@@ -61,6 +62,58 @@ def remove_exercise(session, which):
         del cur[key]
     save_sessions(cur)
     return removed
+
+
+def _clean(name, limit=60):
+    return " ".join(str(name).split())[:limit]
+
+
+def edit_session(session, new_name, order, removed):
+    """Rename a session, reorder its exercises and drop the removed ones. Logged workouts are not touched.
+
+    Returns (session name now, or None if the session is gone, and a list of what changed).
+    Exercises that are in neither list stay at the end, so an old table can't delete newer ones.
+    """
+    cur = sessions()
+    key = find_session(session)
+    if not key:
+        return None, [f"⚠️ {session} doesn't exist any more, so its edits were not saved."]
+    before, done = cur[key], []
+    rank = {_clean(n).lower(): i for i, n in enumerate(order)}
+    gone = {_clean(n).lower() for n in removed} - rank.keys()  # removed and then added back = kept
+    kept = [e for e in before if _clean(e).lower() not in gone]
+    dropped = [e for e in before if e not in kept]
+    if not kept:
+        if len(cur) == 1:
+            return key, [f"⚠️ {key} is your only split, so it was kept. Add an exercise before removing the rest."]
+        del cur[key]
+        save_sessions(cur)
+        return None, [f"🗑 Deleted the {key} split. Your logged workouts are kept."]
+    new = sorted(kept, key=lambda e: rank.get(_clean(e).lower(), len(rank)))
+
+    name = _clean(new_name, MAX_SESSION_NAME) or key
+    if any(k != key and k.lower() == name.lower() for k in cur):
+        done.append(f"⚠️ You already have a split called {name}, so {key} keeps its name.")
+        name = key
+    if name != key:
+        done.append(f"✏️ Renamed {key} to {name}")
+    if dropped:
+        done.append(f"🗑 Removed {', '.join(dropped)}. Your logged history is kept.")
+    if new != kept:
+        done.append("↕️ Saved the new order")
+    save_sessions({name if k == key else k: new if k == key else v for k, v in cur.items()})
+    return name, done
+
+
+def split_args(args):
+    """['Upper', 'body', 'Cable', 'row'] -> ('Upper body', 'Cable row') if that session exists.
+
+    The longest matching session name wins. With no match, the first word is the session."""
+    for n in range(len(args) - 1, 0, -1):
+        key = find_session(" ".join(args[:n]))
+        if key:
+            return key, " ".join(args[n:])
+    return args[0], " ".join(args[1:])
 
 
 def is_assisted(name):
@@ -166,18 +219,19 @@ def webapp_url(base, session):
         ex.append({"n": name, "a": int(is_assisted(name)),
                    "l": [[s["kg"], s["reps"]] for s in last["sets"]] if last else [],
                    "ld": f"{date.fromisoformat(last['date']):%d %b}" if last else ""})
-    raw = json.dumps({"s": session, "ex": ex}, separators=(",", ":")).encode()
+    others = [s for s in sessions() if s != session]  # so the table can warn about a name already in use
+    raw = json.dumps({"s": session, "ex": ex, "o": others}, separators=(",", ":")).encode()
     d = base64.urlsafe_b64encode(raw).decode().rstrip("=")
     return f"{base}{'&' if '?' in base else '?'}d={d}"
 
 
 def from_webapp(payload):
-    """Turn the Mini App's JSON into (session, exercises in kg, new exercises to keep)."""
+    """Turn the Mini App's JSON into (session, exercises in kg, new exercises to keep, split edits or None)."""
     data = json.loads(payload)
     f = 1 / 2.2 if data.get("u") == "lb" else 1
     exercises, keep = [], []
     for e in data.get("ex", []):
-        name = " ".join(str(e.get("n", "")).split())[:60]
+        name = _clean(e.get("n", ""))
         if not name:
             continue
         if e.get("k"):
@@ -185,4 +239,8 @@ def from_webapp(payload):
         sets = [{"kg": round(float(kg) * f, 1), "reps": int(reps)} for kg, reps in e.get("sets", []) if int(reps) > 0]
         if sets:
             exercises.append({"name": name, "sets": sets})
-    return str(data.get("s", "Workout"))[:20], exercises, keep
+    edit = data.get("edit")
+    if edit:
+        edit = {"new_name": str(edit.get("s", "")), "order": list(edit.get("order", [])),
+                "removed": list(edit.get("rm", []))}
+    return _clean(data.get("s", "Workout")), exercises, keep, edit or None

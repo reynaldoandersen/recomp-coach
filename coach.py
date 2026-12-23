@@ -28,8 +28,8 @@ ABOUT THE USER (from profile.txt):
 
 TARGETS: {KCAL} kcal and {PROTEIN} g protein per day. Goal date: {config.GOAL_DATE}.
 
-TRAINING: Push / Pull / Legs, 3 gym sessions + 1-2 cardio per week. The current exercise list per session is
-given below under "Sessions". Use those exact exercise names when logging (a new exercise is fine: give it a clear
+TRAINING: 3 gym sessions + 1-2 cardio per week. The current session names and the exercise list for each are
+given below under "Sessions". Use those exact session and exercise names when logging (a new exercise is fine: give it a clear
 name). Any "Assisted ..." machine: log the ASSISTANCE weight in kg (lower = stronger). If the user gives lb, convert kg = lb / 2.2 (1 decimal).
 Shorthand like "row 40x10,9,8" means 3 sets of 10, 9, 8 reps at 40 kg.
 
@@ -78,7 +78,7 @@ TOOLS = [
     {"name": "log_workout", "description": "Log a gym session.",
      "input_schema": {"type": "object", "properties": {
          "date": {"type": "string"},
-         "session": {"type": "string", "description": "Push, Pull, Legs, Full body, or Cardio"},
+         "session": {"type": "string", "description": "A name from Sessions, or Full body, or Cardio"},
          "exercises": {"type": "array", "items": {"type": "object", "properties": {
              "name": {"type": "string"},
              "sets": {"type": "array", "items": {"type": "object", "properties": {

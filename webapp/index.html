@@ -45,6 +45,23 @@
   .keep input { width: auto; accent-color: var(--accent); }
   .addex { display: block; width: calc(100% - 24px); margin: 4px 12px 0; border: 1.5px dashed var(--line);
            background: none; color: var(--accent); font: inherit; font-weight: 600; padding: 12px; border-radius: 12px; }
+  .tools { display: flex; align-items: center; gap: 10px; flex: none; }
+  .edit { border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; padding: 6px 4px; }
+  .edit[hidden], .unit[hidden] { display: none; }
+  h1 { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+  h1 label { display: block; color: var(--hint); font-size: 12px; font-weight: 500; margin-bottom: 4px; }
+  h1 input { background: var(--bg); font-weight: 600; }
+  .warn { color: #d9534f; font-size: 13px; font-weight: 500; margin-top: 4px; }
+  .warn:empty { display: none; }
+  .row { display: flex; align-items: center; gap: 6px; padding: 8px 8px 8px 12px; }
+  .row .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .row small { display: block; color: var(--hint); font-size: 12px; font-weight: 400; }
+  .row button { border: 0; background: var(--bg2); color: var(--accent); font: inherit; border-radius: 8px;
+                height: 40px; min-width: 40px; padding: 0 10px; }
+  .row button:disabled { opacity: .35; }
+  .row .remove { color: #d9534f; font-size: 14px; }
+  .row.gone .name { color: var(--hint); text-decoration: line-through; }
+  .row.gone small { display: inline-block; text-decoration: none; }
   .note { color: var(--hint); font-size: 12px; padding: 4px 18px 90px; }
   #save { display: none; position: fixed; left: 12px; right: 12px; bottom: 12px; border: 0; border-radius: 12px;
           padding: 14px; font: inherit; font-weight: 600; background: var(--accent); color: var(--accent-text); }
@@ -53,14 +70,16 @@
 <body>
 <header>
   <h1 id="title">Workout</h1>
-  <div class="unit" role="group" aria-label="Weight unit">
-    <button id="kg" class="on">kg</button><button id="lb">lb</button>
+  <div class="tools">
+    <button class="edit" id="edit" hidden>Edit</button>
+    <div class="unit" id="unit" role="group" aria-label="Weight unit">
+      <button id="kg" class="on">kg</button><button id="lb">lb</button>
+    </div>
   </div>
 </header>
 <main id="list"></main>
 <button class="addex" id="addex">+ Add exercise</button>
-<p class="note">Weight is pre-filled from last time; empty reps = set not done. Assisted lifts: enter the
-assistance weight (lower = stronger).</p>
+<p class="note" id="note"></p>
 <button id="save">Save workout</button>
 
 <script>
@@ -88,7 +107,98 @@ const state = data.ex.map(e => {
                                                      hint: e.l[i] ? String(e.l[i][1]) : "" })) };
 });
 
-document.getElementById("title").textContent = `${data.s} workout`;
+// Edit mode: rename the split, change the order, remove exercises.
+// Bots that can save these edits send the other split names in data.o. Older bots don't, so Edit stays hidden.
+const canEdit = Array.isArray(data.o);
+const MAX_NAME = 20;
+const original = state.map(ex => ex.name);
+let editing = false, splitName = data.s;
+
+const hasReps = ex => ex.sets.some(s => parseInt(s.reps, 10) > 0);
+const cleanName = () => splitName.trim().replace(/\s+/g, " ") || data.s;
+const nameTaken = () => cleanName().toLowerCase() !== data.s.toLowerCase() &&
+  (data.o || []).some(o => o.toLowerCase() === cleanName().toLowerCase());
+
+function splitEdits() {
+  if (!canEdit) return null;
+  const name = nameTaken() ? data.s : cleanName();
+  const removed = state.filter(ex => ex.removed).map(ex => ex.name);
+  const added = state.filter(ex => ex.custom && ex.keep && ex.name.trim());
+  const order = state.filter(ex => !ex.removed && (!ex.custom || added.includes(ex))).map(ex => ex.name.trim());
+  const sameOrder = [...original.filter(n => !removed.includes(n)), ...added.map(ex => ex.name.trim())];
+  if (name === data.s && !removed.length && JSON.stringify(order) === JSON.stringify(sameOrder)) return null;
+  return { s: name, order, rm: removed };
+}
+
+function renderHeader() {
+  const title = document.getElementById("title");
+  if (editing) {
+    title.innerHTML = '<label for="split">Split name</label><input id="split"><div class="warn" role="alert"></div>';
+    const input = title.querySelector("input"), warn = title.querySelector(".warn");
+    const check = () => { warn.textContent = nameTaken() ? "You already have a split with this name." : ""; };
+    input.maxLength = MAX_NAME;
+    input.value = splitName;
+    input.oninput = () => { splitName = input.value; check(); update(); };
+    check();
+  } else {
+    title.textContent = `${nameTaken() ? data.s : cleanName()} workout`;
+  }
+  const edit = document.getElementById("edit");
+  edit.hidden = !canEdit;
+  edit.textContent = editing ? "Done" : "Edit";
+  document.getElementById("unit").hidden = editing;
+}
+
+function setNote() {
+  let text = "Weight is pre-filled from last time; empty reps = set not done. Assisted lifts: enter the " +
+             "assistance weight (lower = stronger).";
+  if (editing) {
+    text = state.some(ex => !ex.removed)
+      ? "Changes apply to your next workouts too. Your logged history is kept."
+      : "With no exercises left, this split will be deleted. Your logged history is kept.";
+  } else if (splitEdits()) {
+    text = "Your split changes are not saved yet. They are saved with the button below. " + text;
+  }
+  document.getElementById("note").textContent = text;
+}
+
+function renderEditRow(ex, i) {
+  const row = document.createElement("section");
+  row.className = "card row" + (ex.removed ? " gone" : "");
+  row.innerHTML = '<div class="name"></div>';
+  const name = row.querySelector(".name");
+  const button = (text, label, onclick, cls = "") => {
+    const b = document.createElement("button");
+    b.textContent = text; b.className = cls; b.onclick = onclick;
+    b.setAttribute("aria-label", label);
+    row.appendChild(b);
+    return b;
+  };
+  const label = ex.name || "new exercise";
+  if (ex.custom) {
+    name.innerHTML = '<input class="nameinput" placeholder="Exercise name">';
+    const input = name.querySelector("input");
+    input.value = ex.name;
+    input.oninput = () => { ex.name = input.value; update(); };
+    if (!ex.name) setTimeout(() => input.focus(), 50);
+  } else {
+    name.textContent = ex.name;
+  }
+  const note = ex.custom && !ex.keep ? "Today only" : ex.removed && hasReps(ex) ? "Today's sets are still logged" : "";
+  if (note) name.appendChild(Object.assign(document.createElement("small"), { textContent: note }));
+  if (ex.removed) {
+    button("Undo", `Keep ${label}`, () => { ex.removed = false; render(); });
+    return row;
+  }
+  const move = by => () => { [state[i], state[i + by]] = [state[i + by], state[i]]; render(); };
+  button("↑", `Move ${label} up`, move(-1)).disabled = i === 0;
+  button("↓", `Move ${label} down`, move(1)).disabled = i === state.length - 1;
+  button("Remove", `Remove ${label}`, () => {
+    if (ex.custom) state.splice(i, 1); else ex.removed = true;
+    render();
+  }, "remove");
+  return row;
+}
 
 function fmtLast(l) {
   if (!l.length) return "no history";
@@ -103,7 +213,10 @@ function fmtLast(l) {
 function render() {
   const list = document.getElementById("list");
   list.innerHTML = "";
+  renderHeader();
   state.forEach((ex, i) => {
+    if (editing) { list.appendChild(renderEditRow(ex, i)); return; }
+    if (ex.removed && !hasReps(ex)) return;
     const card = document.createElement("section");
     card.className = "card" + (ex.skipped ? " skipped" : "");
     card.innerHTML = `
@@ -122,10 +235,11 @@ function render() {
       if (!ex.name) setTimeout(() => ni.focus(), 50);
       const last = card.querySelector(".last");
       last.className = "keep";
-      last.innerHTML = `<input type="checkbox"> <span>Keep in ${data.s} for next time</span>`;
+      last.innerHTML = `<input type="checkbox"> <span></span>`;
+      last.querySelector("span").textContent = `Keep in ${nameTaken() ? data.s : cleanName()} for next time`;
       const cb = last.querySelector("input");
       cb.checked = ex.keep;
-      cb.onchange = () => { ex.keep = cb.checked; };
+      cb.onchange = () => { ex.keep = cb.checked; update(); };
       skip.textContent = "Remove";
       skip.onclick = () => { state.splice(i, 1); render(); };
     } else {
@@ -173,17 +287,31 @@ function collect() {
 }
 
 function update() {
-  const ready = collect().some(e => e.sets.length || e.k);
+  const rows = collect(), logged = rows.some(e => e.sets.length);
+  const ready = logged || rows.some(e => e.k) || !!splitEdits();
+  // With sets typed in, the button in Edit mode goes back to the table, so a half-done workout isn't saved
+  const text = logged ? (editing ? "Back to workout" : "Save workout") : "Save changes";
+  setNote();
   if (tg && tg.MainButton) {
-    tg.MainButton.setText("Save workout");
+    tg.MainButton.setText(text);
     ready ? tg.MainButton.show() : tg.MainButton.hide();
   } else {
-    document.getElementById("save").style.display = ready ? "block" : "none";
+    const button = document.getElementById("save");
+    button.textContent = text;
+    button.style.display = ready ? "block" : "none";
   }
 }
 
+function setEditing(on) {
+  editing = on;
+  render();
+  window.scrollTo(0, 0);
+}
+
 function save() {
-  const payload = JSON.stringify({ s: data.s, u: unit, ex: collect() });
+  const ex = collect(), edit = splitEdits();
+  if (editing && ex.some(e => e.sets.length)) { setEditing(false); return; }
+  const payload = JSON.stringify(edit ? { s: data.s, u: unit, ex, edit } : { s: data.s, u: unit, ex });
   if (tg && tg.sendData) tg.sendData(payload); else console.log("sendData", payload);
 }
 
@@ -202,11 +330,12 @@ function setUnit(u) {
 }
 
 document.getElementById("addex").onclick = () => {
-  state.push({ name: "", custom: true, keep: false, assisted: false, last: [], lastDate: "", skipped: false,
+  state.push({ name: "", custom: true, keep: editing, assisted: false, last: [], lastDate: "", skipped: false,
                sets: Array.from({ length: 3 }, () => ({ kg: "", reps: "", hint: "" })) });
   render();
   window.scrollTo(0, document.body.scrollHeight);
 };
+document.getElementById("edit").onclick = () => setEditing(!editing);
 if (tg && tg.MainButton) tg.MainButton.onClick(save);
 document.getElementById("save").onclick = save;
 render();
