@@ -1,3 +1,7 @@
+
+#Demo Video
+https://github.com/user-attachments/assets/76ad5388-c4a5-4159-a26c-970a4cc95a63
+
 # Recomp Coach
 
 Recomp Coach is a Telegram bot that tracks food, workouts and body weight. You send a photo of your
