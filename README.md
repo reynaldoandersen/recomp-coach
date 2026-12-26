@@ -1,6 +1,5 @@
 
-# Demo Video
-https://github.com/user-attachments/assets/76ad5388-c4a5-4159-a26c-970a4cc95a63
+
 
 # Recomp Coach
 
@@ -18,6 +17,9 @@ Google Cloud VM.
 </p>
 
 *Left: the `/report` dashboard. Right: the workout table. All data in these pictures is made up.*
+
+## Demo video
+https://github.com/user-attachments/assets/76ad5388-c4a5-4159-a26c-970a4cc95a63
 
 ## Try the dashboard first (no keys needed)
 
